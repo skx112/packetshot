@@ -17,6 +17,9 @@
     --hname: #9cdcfe;
     --hvalue: #ce9178;
     --status-ok: #4caf7d;
+    --status-color: #4caf7d;
+    --status-bg: rgba(76,175,125,.15);
+    --status-border: rgba(76,175,125,.4);
     --hl-bg: #ffd400;
     --hl-fg: #1a1a1a;
     --gutter: #4a5160;
@@ -25,7 +28,7 @@
   body {
     background: var(--bg);
     color: var(--fg);
-    font-family: "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Noto Sans", "Segoe UI", Arial, sans-serif;
+    font-family: "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Noto Sans", "Segoe UI", "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", Arial, sans-serif;
     padding: 16px;
     width: max-content;
     min-width: 100%;
@@ -43,7 +46,8 @@
   }
   .logo {
     font-weight: 700; font-size: 15px; letter-spacing: .5px;
-    color: var(--accent); white-space: nowrap;
+    color: var(--accent); white-space: nowrap; flex: 0 1 auto;
+    min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
   }
   .logo small { color: var(--dim); font-weight: 400; margin-left: 6px; }
   .chip {
@@ -51,7 +55,10 @@
     padding: 5px 9px; border-radius: 6px; white-space: nowrap;
   }
   .chip-method { background: rgba(78,201,176,.15); color: var(--method); border: 1px solid rgba(78,201,176,.4); }
-  .chip-status { background: rgba(76,175,125,.15); color: var(--status-ok); border: 1px solid rgba(76,175,125,.4); }
+  .chip-status { background: var(--status-bg); color: var(--status-color); border: 1px solid var(--status-border); }
+  html[data-status="3xx"] { --status-color: #61afef; --status-bg: rgba(97,175,239,.15); --status-border: rgba(97,175,239,.4); }
+  html[data-status="4xx"] { --status-color: #e5c07b; --status-bg: rgba(229,192,123,.15); --status-border: rgba(229,192,123,.4); }
+  html[data-status="5xx"] { --status-color: #e06c75; --status-bg: rgba(224,108,117,.15); --status-border: rgba(224,108,117,.4); }
   .chip-hl { background: rgba(255,212,0,.12); color: var(--hl-bg); border: 1px solid rgba(255,212,0,.35); }
   .url {
     font: 13px/1.45 "JetBrains Mono", "WenQuanYi Micro Hei Mono", "Noto Sans Mono CJK SC", Consolas, monospace;
@@ -87,7 +94,7 @@
   html.wrap .url { max-width: 100%; }
 
   pre.raw {
-    font: 13px/1.6 "JetBrains Mono", "WenQuanYi Micro Hei Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", Consolas, monospace;
+    font: 13px/1.6 "JetBrains Mono", "WenQuanYi Micro Hei Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", Consolas, "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", monospace;
     font-variant-ligatures: none; tab-size: 2;
     padding: 10px 0; overflow: visible; white-space: pre;
     display: grid; grid-template-columns: auto 1fr; width: max-content; min-width: 100%;
@@ -104,7 +111,7 @@
   .tok-version { color: var(--version); }
   .tok-hname   { color: var(--hname); }
   .tok-hvalue  { color: var(--hvalue); }
-  .tok-status  { color: var(--status-ok); font-weight: 700; }
+  .tok-status  { color: var(--status-color); font-weight: 700; }
   .tok-body    { color: var(--fg); }
   mark.hl {
     background: var(--hl-bg); color: var(--hl-fg);
@@ -218,6 +225,13 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
 (function main() {
   const D = window.__PACKET__;
   const app = document.getElementById("app");
+  if (D.response) {
+    const m = String(D.response.status || "").match(/\d{3}/);
+    if (m) {
+      const first = m[0][0];
+      document.documentElement.dataset.status = first === "3" || first === "4" || first === "5" ? `${first}xx` : "2xx";
+    }
+  }
   if (D.wrap) document.documentElement.classList.add("wrap");
 
   const hlPatterns = (D.highlights || []).filter(Boolean);
