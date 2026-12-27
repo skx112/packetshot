@@ -53,8 +53,9 @@ packetshot --req examples/live-post-req.txt --send \
 | `--hl "a,b"` | 高亮字符串，逗号分隔，可重复；命中数显示在工具栏 |
 | `--hl-regex` | 把 `--hl` 当正则用（非法正则会给出明确报错） |
 | `--title` | 左上角标题（默认 PacketShot） |
-| `--max-lines N` | 请求/响应各最多展示行数，默认 500，`0` 不限制 |
-| `--wrap` | 长行自动换行（默认保持原行宽，避免超宽图片） |
+| `--max-lines N` | 请求/响应各最多展示行数，默认 120，`0` 不限制 |
+| `--max-chars N` | 请求/响应各最多展示字符数（防止单行超长 JSON 撑爆截图），默认 6000，`0` 不限制 |
+| `--wrap` / `--no-wrap` | 长行自动换行（默认开启，避免超宽图片）；`--no-wrap` 保持原始行宽 |
 | `-o PATH` | 输出 PNG（默认 `packetshot-<时间戳>.png`） |
 | `--width` | 渲染宽度，默认 1180 |
 | `--timeout` | 重放超时秒数，默认 15 |

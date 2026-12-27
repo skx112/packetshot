@@ -25,18 +25,21 @@
   body {
     background: var(--bg);
     color: var(--fg);
-    font-family: "Noto Sans CJK SC", "Noto Sans", "Segoe UI", Arial, sans-serif;
-    padding: 18px;
+    font-family: "Noto Sans CJK SC", "WenQuanYi Micro Hei", "Noto Sans", "Segoe UI", Arial, sans-serif;
+    padding: 16px;
     width: max-content;
     min-width: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
-  #app { width: max-content; min-width: calc(100vw - 36px); }
+  #app { width: max-content; min-width: calc(100vw - 32px); }
 
   /* ── 顶部工具栏 ─────────────────────────── */
   .toolbar {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
     background: var(--card); border: 1px solid var(--border);
     border-radius: 10px; padding: 10px 14px; margin-bottom: 12px;
+    min-width: 0;
   }
   .logo {
     font-weight: 700; font-size: 15px; letter-spacing: .5px;
@@ -51,10 +54,11 @@
   .chip-status { background: rgba(76,175,125,.15); color: var(--status-ok); border: 1px solid rgba(76,175,125,.4); }
   .chip-hl { background: rgba(255,212,0,.12); color: var(--hl-bg); border: 1px solid rgba(255,212,0,.35); }
   .url {
-    font: 13px "JetBrains Mono", Consolas, monospace;
-    color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    max-width: 640px;
+    font: 13px/1.45 "JetBrains Mono", "WenQuanYi Micro Hei Mono", "Noto Sans Mono CJK SC", Consolas, monospace;
+    color: var(--fg); flex: 1 1 260px; min-width: 0; max-width: min(640px, 100%);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
+  .toolbar .spacer { display: none; }
   .spacer { flex: 1; }
   .meta { font-size: 12px; color: var(--dim); white-space: nowrap; }
 
@@ -64,10 +68,11 @@
     border-radius: 10px; margin-bottom: 12px; overflow: hidden;
   }
   .card-head {
-    display: flex; align-items: center; gap: 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
     background: var(--card-head); border-bottom: 1px solid var(--border);
     padding: 8px 14px; font-size: 13px; font-weight: 600;
   }
+  .card-head .sub, .card-head .note { min-width: 0; overflow-wrap: anywhere; }
   .card-head .dot { width: 9px; height: 9px; border-radius: 50%; }
   .dot-req { background: var(--method); }
   .dot-resp { background: var(--accent); }
@@ -76,21 +81,23 @@
 
   /* --wrap：长行换行，不再把图片撑宽 */
   html.wrap body { width: auto; min-width: 0; }
-  html.wrap #app { width: calc(100vw - 36px); min-width: 0; }
-  html.wrap .raw { width: 100%; min-width: 0; }
-  html.wrap .lc { white-space: pre-wrap; overflow-wrap: anywhere; }
+  html.wrap #app { width: calc(100vw - 32px); min-width: 0; max-width: 100%; }
+  html.wrap .raw { width: 100%; min-width: 0; grid-template-columns: max-content minmax(0, 1fr); }
+  html.wrap .lc { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
+  html.wrap .url { max-width: 100%; }
 
   pre.raw {
-    font: 13px/1.55 "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+    font: 13px/1.6 "JetBrains Mono", "WenQuanYi Micro Hei Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", Consolas, monospace;
+    font-variant-ligatures: none; tab-size: 2;
     padding: 10px 0; overflow: visible; white-space: pre;
     display: grid; grid-template-columns: auto 1fr; width: max-content; min-width: 100%;
   }
   .ln {
     color: var(--gutter); text-align: right; padding: 0 12px 0 14px;
     user-select: none; border-right: 1px solid var(--border); margin-right: 12px;
-    grid-column: 1;
+    grid-column: 1; align-self: start;
   }
-  .lc { grid-column: 2; padding-right: 16px; white-space: pre; }
+  .lc { grid-column: 2; padding-right: 16px; white-space: pre; min-width: 0; }
 
   .tok-method  { color: var(--method); font-weight: 700; }
   .tok-target  { color: var(--fg); }
@@ -107,11 +114,12 @@
 
   /* ── 底部时间戳 ─────────────────────────── */
   .footer {
-    display: flex; align-items: center; gap: 14px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
     background: var(--card); border: 1px solid var(--border);
     border-radius: 10px; padding: 9px 14px;
-    font-size: 13px; color: var(--dim);
+    font-size: 13px; color: var(--dim); min-width: 0;
   }
+  .footer .target { min-width: 0; overflow-wrap: anywhere; }
   .bjtime { color: var(--fg); font-weight: 600; font-family: "JetBrains Mono", Consolas, monospace; }
   .footer .tag { color: var(--accent); font-weight: 600; }
 </style>
@@ -237,7 +245,9 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   bar.appendChild(logo);
   bar.appendChild($("span", "chip chip-method", D.request.method));
   const fullUrl = D.response && D.response.url ? D.response.url : D.request.url;
-  bar.appendChild($("span", "url", fullUrl));
+  const urlEl = $("span", "url", fullUrl);
+  urlEl.title = fullUrl;
+  bar.appendChild(urlEl);
   bar.appendChild($("span", "spacer"));
   if (D.response) {
     bar.appendChild($("span", "chip chip-status", D.response.statusLine));
@@ -256,8 +266,12 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   reqHead.appendChild($("span", "dot dot-req"));
   reqHead.appendChild($("span", null, "HTTP Request"));
   reqHead.appendChild($("span", "sub", D.request.host || ""));
-  if (D.request.omitted)
-    reqHead.appendChild($("span", "note", `已截断 ${D.request.omitted} 行`));
+  if (D.request.omitted || D.request.omittedChars) {
+    const parts = [];
+    if (D.request.omitted) parts.push(`${D.request.omitted} 行`);
+    if (D.request.omittedChars) parts.push(`约 ${D.request.omittedChars} 字符`);
+    reqHead.appendChild($("span", "note", `已截断 ${parts.join(" / ")}`));
+  }
   reqCard.appendChild(reqHead);
   const reqPre = $("pre", "raw");
   renderRaw(reqPre, D.request.raw, false, hlRegex);
@@ -285,7 +299,7 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   foot.appendChild($("span", "tag", "●"));
   foot.appendChild($("span", null, "北京时间"));
   foot.appendChild($("span", "bjtime", D.beijingTime));
-  foot.appendChild($("span", null, `Target: ${D.request.host || "-"}`));
+  foot.appendChild($("span", "target", `Target: ${D.request.host || "-"}`));
   foot.appendChild($("span", "spacer"));
   foot.appendChild($("span", null, "Rendered by PacketShot · headless Chromium"));
   app.appendChild(foot);

@@ -16,6 +16,7 @@ from packetshot.cli import (
     render_body,
     split_host_port,
     truncate_raw,
+    truncate_section,
 )
 
 
@@ -144,6 +145,19 @@ class TestTruncate:
     def test_zero_means_unlimited(self):
         raw = "a\nb"
         assert truncate_raw(raw, 0) == (raw, 0)
+
+    def test_truncate_section_limits_chars_and_lines(self):
+        raw = "x" * 5000 + "\n" + "\n".join(f"line-{i}" for i in range(30))
+        display, omitted_lines, omitted_chars = truncate_section(raw, 10, 300)
+        assert omitted_lines == 21
+        assert omitted_chars > 0
+        assert len(display) < 600
+        assert "已省略" in display
+
+    def test_truncate_section_zero_means_unlimited(self):
+        raw = "l1\n" + "x" * 1000
+        display, ol, oc = truncate_section(raw, 0, 0)
+        assert (display, ol, oc) == (raw, 0, 0)
 
 
 class TestStatusAndScheme:

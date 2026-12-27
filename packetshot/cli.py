@@ -16,6 +16,7 @@ import argparse
 import base64
 import gzip
 import json
+import os
 import re
 import socket
 import ssl
@@ -33,7 +34,8 @@ __all__ = ["main"]
 
 BEIJING = timezone(timedelta(hours=8))
 VIEWER = Path(__file__).with_name("viewer.html")
-DEFAULT_MAX_LINES = 500
+DEFAULT_MAX_LINES = 120
+DEFAULT_MAX_CHARS = 6000
 
 
 # ─────────────────────────── 基础工具 ───────────────────────────
@@ -439,6 +441,7 @@ def send_request(req: HttpRequest, scheme: str, timeout: float,
 # ─────────────────────────── 载荷与渲染 ───────────────────────────
 
 def truncate_raw(raw: str, max_lines: int) -> tuple[str, int]:
+    """Backward-compatible line-only truncation helper."""
     if max_lines <= 0:
         return raw, 0
     norm = raw.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
@@ -450,11 +453,34 @@ def truncate_raw(raw: str, max_lines: int) -> tuple[str, int]:
     return "\n".join(lines[:max_lines]) + "\n" + marker, omitted
 
 
+def truncate_section(raw: str, max_lines: int, max_chars: int) -> tuple[str, int, int]:
+    """Bound both line count and total characters so screenshots never explode.
+
+    Returns (display_text, omitted_lines, omitted_chars).
+    """
+    norm = raw.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+    lines = norm.split("\n")
+    omitted_lines = 0
+    if max_lines > 0 and len(lines) > max_lines:
+        omitted_lines = len(lines) - max_lines
+        lines = lines[:max_lines]
+    text = "\n".join(lines)
+    omitted_chars = 0
+    if max_chars > 0 and len(text) > max_chars:
+        omitted_chars = len(text) - max_chars
+        text = text[:max_chars].rstrip()
+        text += f"\n… 已省略约 {omitted_chars} 字符（--max-chars 0 显示全部）"
+    if omitted_lines:
+        text += f"\n… 已省略 {omitted_lines} 行（--max-lines 0 显示全部）"
+    return text, omitted_lines, omitted_chars
+
+
 def build_payload(req: HttpRequest, scheme: str, resp: SendResult | None,
                   resp_note: str | None, resp_bytes: int,
                   highlights: list[dict], title: str | None,
-                  max_lines: int, wrap: bool) -> dict:
-    req_display, req_omitted = truncate_raw(req.raw, max_lines)
+                  max_lines: int, wrap: bool,
+                  max_chars: int = DEFAULT_MAX_CHARS) -> dict:
+    req_display, req_omitted, req_omitted_chars = truncate_section(req.raw, max_lines, max_chars)
     data = {
         "title": title,
         "beijingTime": beijing_now(),
@@ -466,14 +492,17 @@ def build_payload(req: HttpRequest, scheme: str, resp: SendResult | None,
             "host": req.host_header,
             "url": req.url(scheme),
             "omitted": req_omitted,
+            "omittedChars": req_omitted_chars,
         },
     }
     if resp is not None:
-        resp_display, resp_omitted = truncate_raw(resp.raw, max_lines)
+        resp_display, resp_omitted, resp_omitted_chars = truncate_section(resp.raw, max_lines, max_chars)
         status, status_line = parse_status_line(resp.raw)
         note = resp.note if resp.note else resp_note
         if resp_omitted:
             note = (note + " · " if note else "") + f"已截断 {resp_omitted} 行"
+        if resp_omitted_chars:
+            note = (note + " · " if note else "") + f"已截断约 {resp_omitted_chars} 字符"
         data["response"] = {
             "raw": resp_display,
             "status": status,
@@ -495,7 +524,7 @@ def render_png(payload: dict, out_path: str, width: int) -> None:
         "/*__PACKET_DATA__*/", "window.__PACKET__ = " + data_js + ";")
 
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.environ.get("PACKETSHOT_CHROMIUM") or None)
         try:
             page = browser.new_page(viewport={"width": width, "height": 600},
                                     device_scale_factor=2)
@@ -598,7 +627,7 @@ def run(args: argparse.Namespace) -> int:
         resp_bytes = len(raw_bytes)
 
     payload = build_payload(req, scheme_used, resp, resp_note, resp_bytes,
-                            highlights, args.title, args.max_lines, args.wrap)
+                            highlights, args.title, args.max_lines, args.wrap, args.max_chars)
 
     out = args.out or f"packetshot-{datetime.now(BEIJING):%Y%m%d-%H%M%S}.png"
     render_png(payload, out, args.width)
@@ -649,7 +678,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title", help="截图左上角标题，默认 PacketShot")
     ap.add_argument("--max-lines", type=_nonneg_int, default=DEFAULT_MAX_LINES,
                     help=f"请求/响应各最多展示的行数，0 表示不限制（默认 {DEFAULT_MAX_LINES}）")
-    ap.add_argument("--wrap", action="store_true", help="长行自动换行（默认保持原始行宽）")
+    ap.add_argument("--max-chars", type=_nonneg_int, default=DEFAULT_MAX_CHARS,
+                    help=f"请求/响应各最多展示的字符数，0 表示不限制（默认 {DEFAULT_MAX_CHARS}）")
+    ap.add_argument("--wrap", action=argparse.BooleanOptionalAction, default=True,
+                    help="长行自动换行，默认开启；--no-wrap 可保持原始行宽")
     ap.add_argument("-o", "--out", default=None, help="输出 PNG 路径")
     ap.add_argument("--width", type=_positive_int, default=1180, help="渲染视口宽度（px）")
     ap.add_argument("--timeout", type=_positive_float, default=15, help="重放超时（秒）")
