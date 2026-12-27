@@ -214,6 +214,57 @@ def _looks_binary(data: bytes) -> bool:
     return ctrl / len(sample) > 0.10
 
 
+def _charset_from_content_type(headers: dict) -> str:
+    ct = headers.get("content-type", "")
+    m = re.search(r"charset\s*=\s*[\"']?([A-Za-z0-9._-]+)", ct, re.I)
+    return (m.group(1) if m else "").strip()
+
+
+def decode_response_text(data: bytes, headers: dict) -> tuple[str, str | None]:
+    """Decode textual HTTP body respecting Content-Type charset / HTML meta charset."""
+    charset = _charset_from_content_type(headers)
+    if not charset and data[:4096]:
+        m = re.search(rb"charset\s*=\s*[\"']?([A-Za-z0-9._-]+)", data[:2048], re.I)
+        if m:
+            charset = m.group(1).decode("ascii", "ignore")
+    if charset:
+        low = charset.lower()
+        if low in ("gb2312", "gbk", "gb18030"):
+            candidates = ["gb18030"]
+        elif low in ("utf8", "utf-8"):
+            candidates = ["utf-8"]
+        else:
+            candidates = [charset]
+        for enc in candidates:
+            try:
+                text = data.decode(enc)
+                note = None if enc in ("utf-8", "utf8") else f"按 {enc.upper()} 解码"
+                return text, note
+            except (LookupError, UnicodeDecodeError):
+                continue
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError:
+        return data.decode("utf-8", errors="replace"), None
+
+
+def format_json_body(raw: str) -> tuple[str, bool]:
+    """Pretty-print a valid JSON request/response body without touching headers."""
+    m = re.search(r"\r?\n\r?\n", raw)
+    if not m:
+        return raw, False
+    head, body = raw[:m.start()], raw[m.end():]
+    stripped = body.strip()
+    if not stripped or stripped[0] not in "[{":
+        return raw, False
+    try:
+        obj = json.loads(stripped)
+    except Exception:
+        return raw, False
+    sep = "\r\n\r\n" if "\r\n" in head else "\n\n"
+    return head + sep + json.dumps(obj, ensure_ascii=False, indent=2), True
+
+
 def render_body(headers: dict, body: bytes, chunked: bool) -> tuple[str, str | None]:
     """把响应体转成适合截图展示的文本。返回 (文本, 备注)。"""
     notes = []
@@ -245,7 +296,9 @@ def render_body(headers: dict, body: bytes, chunked: bool) -> tuple[str, str | N
                 + hexdump(data[:512]))
         notes.append("二进制已转 hexdump")
     else:
-        text = data.decode("utf-8", errors="replace")
+        text, charset_note = decode_response_text(data, headers)
+        if charset_note:
+            notes.append(charset_note)
     return text, (" · ".join(notes) if notes else None)
 
 
@@ -479,8 +532,16 @@ def build_payload(req: HttpRequest, scheme: str, resp: SendResult | None,
                   resp_note: str | None, resp_bytes: int,
                   highlights: list[dict], title: str | None,
                   max_lines: int, wrap: bool,
-                  max_chars: int = DEFAULT_MAX_CHARS) -> dict:
-    req_display, req_omitted, req_omitted_chars = truncate_section(req.raw, max_lines, max_chars)
+                  max_chars: int = DEFAULT_MAX_CHARS,
+                  pretty_json: bool = False) -> dict:
+    req_raw = req.raw
+    req_notes: list[str] = []
+    if pretty_json:
+        formatted, changed = format_json_body(req_raw)
+        if changed:
+            req_raw = formatted
+            req_notes.append("JSON 已格式化")
+    req_display, req_omitted, req_omitted_chars = truncate_section(req_raw, max_lines, max_chars)
     data = {
         "title": title,
         "beijingTime": beijing_now(),
@@ -493,16 +554,26 @@ def build_payload(req: HttpRequest, scheme: str, resp: SendResult | None,
             "url": req.url(scheme),
             "omitted": req_omitted,
             "omittedChars": req_omitted_chars,
+            "note": " · ".join(req_notes),
         },
     }
     if resp is not None:
-        resp_display, resp_omitted, resp_omitted_chars = truncate_section(resp.raw, max_lines, max_chars)
+        resp_raw = resp.raw
+        resp_notes: list[str] = []
+        base_note = resp.note if resp.note else resp_note
+        if base_note:
+            resp_notes.append(base_note)
+        if pretty_json:
+            formatted, changed = format_json_body(resp_raw)
+            if changed:
+                resp_raw = formatted
+                resp_notes.append("JSON 已格式化")
+        resp_display, resp_omitted, resp_omitted_chars = truncate_section(resp_raw, max_lines, max_chars)
         status, status_line = parse_status_line(resp.raw)
-        note = resp.note if resp.note else resp_note
         if resp_omitted:
-            note = (note + " · " if note else "") + f"已截断 {resp_omitted} 行"
+            resp_notes.append(f"已截断 {resp_omitted} 行")
         if resp_omitted_chars:
-            note = (note + " · " if note else "") + f"已截断约 {resp_omitted_chars} 字符"
+            resp_notes.append(f"已截断约 {resp_omitted_chars} 字符")
         data["response"] = {
             "raw": resp_display,
             "status": status,
@@ -510,7 +581,7 @@ def build_payload(req: HttpRequest, scheme: str, resp: SendResult | None,
             "elapsedMs": None if resp.elapsed_ms is None else f"{resp.elapsed_ms:.0f}",
             "bytes": resp_bytes,
             "url": req.url(scheme),
-            "note": note,
+            "note": " · ".join(resp_notes),
         }
     return data
 
@@ -627,7 +698,8 @@ def run(args: argparse.Namespace) -> int:
         resp_bytes = len(raw_bytes)
 
     payload = build_payload(req, scheme_used, resp, resp_note, resp_bytes,
-                            highlights, args.title, args.max_lines, args.wrap, args.max_chars)
+                            highlights, args.title, args.max_lines, args.wrap,
+                            args.max_chars, args.pretty_json)
 
     out = args.out or f"packetshot-{datetime.now(BEIJING):%Y%m%d-%H%M%S}.png"
     render_png(payload, out, args.width)
@@ -682,6 +754,8 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"请求/响应各最多展示的字符数，0 表示不限制（默认 {DEFAULT_MAX_CHARS}）")
     ap.add_argument("--wrap", action=argparse.BooleanOptionalAction, default=True,
                     help="长行自动换行，默认开启；--no-wrap 可保持原始行宽")
+    ap.add_argument("--pretty-json", action="store_true",
+                    help="自动美化请求/响应中的 JSON 正文（保留头部，卡片标注 JSON 已格式化）")
     ap.add_argument("-o", "--out", default=None, help="输出 PNG 路径")
     ap.add_argument("--width", type=_positive_int, default=1180, help="渲染视口宽度（px）")
     ap.add_argument("--timeout", type=_positive_float, default=15, help="重放超时（秒）")

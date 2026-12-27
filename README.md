@@ -14,7 +14,9 @@
 - **可读化响应**：gzip/deflate/br 自动解压、chunked 自动解码、二进制转 hexdump
 - **北京时间水印**：页脚固定 UTC+8，交报告直接可用
 - **payload 高亮**：`--hl` 指定字符串或正则，命中处黄色标记，并统计命中数
-- **状态码分级配色**：2xx 绿 / 3xx 蓝 / 4xx 黄 / 5xx 红（工具栏与响应行同步）
+- **状态码/方法配色**：2xx 绿 / 3xx 蓝 / 4xx 黄 / 5xx 红；GET/POST/PUT/PATCH/DELETE 分色
+- **响应编码处理**：支持按 `Content-Type: charset` / HTML meta 自动以 UTF-8/GBK/GB18030 等解码
+- **JSON 可读化**：JSON 正文自动语法着色；可选 `--pretty-json` 缩进美化并标注「JSON 已格式化」
 - **长文本/中文渲染优化**：长行/长 URL/长 Header 自动换行，超长标题省略，CJK 等宽字体回退
 - **Agent 友好**：stdout 只输出 PNG 路径；详见 [AGENTS.md](AGENTS.md)
 - **安全边界**：`</script>` 等内容按纯文本渲染，不会破坏页面或执行脚本
@@ -58,6 +60,7 @@ packetshot --req examples/live-post-req.txt --send \
 | `--max-lines N` | 请求/响应各最多展示行数，默认 120，`0` 不限制 |
 | `--max-chars N` | 请求/响应各最多展示字符数（防止单行超长 JSON 撑爆截图），默认 6000，`0` 不限制 |
 | `--wrap` / `--no-wrap` | 长行自动换行（默认开启，避免超宽图片）；`--no-wrap` 保持原始行宽 |
+| `--pretty-json` | 自动美化请求/响应中的 JSON 正文并标注「JSON 已格式化」 |
 | `-o PATH` | 输出 PNG（默认 `packetshot-<时间戳>.png`） |
 | `--width` | 渲染宽度，默认 1180 |
 | `--timeout` | 重放超时秒数，默认 15 |

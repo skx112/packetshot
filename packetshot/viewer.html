@@ -20,6 +20,9 @@
     --status-color: #4caf7d;
     --status-bg: rgba(76,175,125,.15);
     --status-border: rgba(76,175,125,.4);
+    --method-color: #4ec9b0;
+    --method-bg: rgba(78,201,176,.15);
+    --method-border: rgba(78,201,176,.4);
     --hl-bg: #ffd400;
     --hl-fg: #1a1a1a;
     --gutter: #4a5160;
@@ -54,7 +57,13 @@
     font: 700 12px/1 "JetBrains Mono", Consolas, monospace;
     padding: 5px 9px; border-radius: 6px; white-space: nowrap;
   }
-  .chip-method { background: rgba(78,201,176,.15); color: var(--method); border: 1px solid rgba(78,201,176,.4); }
+  .chip-method { background: var(--method-bg); color: var(--method-color); border: 1px solid var(--method-border); }
+  html[data-method="GET"] { --method-color: #61afef; --method-bg: rgba(97,175,239,.15); --method-border: rgba(97,175,239,.4); }
+  html[data-method="POST"] { --method-color: #4caf7d; --method-bg: rgba(76,175,125,.15); --method-border: rgba(76,175,125,.4); }
+  html[data-method="PUT"] { --method-color: #e5c07b; --method-bg: rgba(229,192,123,.15); --method-border: rgba(229,192,123,.4); }
+  html[data-method="PATCH"] { --method-color: #c586c0; --method-bg: rgba(197,134,192,.15); --method-border: rgba(197,134,192,.4); }
+  html[data-method="DELETE"] { --method-color: #e06c75; --method-bg: rgba(224,108,117,.15); --method-border: rgba(224,108,117,.4); }
+  html[data-method="HEAD"], html[data-method="OPTIONS"] { --method-color: #8b93a3; --method-bg: rgba(139,147,163,.15); --method-border: rgba(139,147,163,.4); }
   .chip-status { background: var(--status-bg); color: var(--status-color); border: 1px solid var(--status-border); }
   html[data-status="3xx"] { --status-color: #61afef; --status-bg: rgba(97,175,239,.15); --status-border: rgba(97,175,239,.4); }
   html[data-status="4xx"] { --status-color: #e5c07b; --status-bg: rgba(229,192,123,.15); --status-border: rgba(229,192,123,.4); }
@@ -81,8 +90,8 @@
   }
   .card-head .sub, .card-head .note { min-width: 0; overflow-wrap: anywhere; }
   .card-head .dot { width: 9px; height: 9px; border-radius: 50%; }
-  .dot-req { background: var(--method); }
-  .dot-resp { background: var(--accent); }
+  .dot-req { background: var(--method-color); }
+  .dot-resp { background: var(--status-color); }
   .card-head .sub { color: var(--dim); font-weight: 400; font-size: 12px; }
   .card-head .note { color: #e5c07b; font-weight: 400; font-size: 12px; }
 
@@ -106,13 +115,19 @@
   }
   .lc { grid-column: 2; padding-right: 16px; white-space: pre; min-width: 0; }
 
-  .tok-method  { color: var(--method); font-weight: 700; }
+  .tok-method  { color: var(--method-color); font-weight: 700; }
   .tok-target  { color: var(--fg); }
   .tok-version { color: var(--version); }
   .tok-hname   { color: var(--hname); }
   .tok-hvalue  { color: var(--hvalue); }
   .tok-status  { color: var(--status-color); font-weight: 700; }
   .tok-body    { color: var(--fg); }
+  .tok-json-key   { color: #9cdcfe; }
+  .tok-json-str   { color: #ce9178; }
+  .tok-json-num   { color: #b5cea8; }
+  .tok-json-bool  { color: #569cd6; font-weight: 600; }
+  .tok-json-punct { color: #8b93a3; }
+  .lc.omit     { color: #e5c07b; font-style: italic; }
   mark.hl {
     background: var(--hl-bg); color: var(--hl-fg);
     border-radius: 3px; padding: 0 2px; font-weight: 700;
@@ -201,9 +216,52 @@ function tokenize(line, isFirst, isResponse) {
   return [{ cls: "tok-body", text: line }];
 }
 
+function tokenizeJsonLine(line) {
+  const segs = [];
+  let last = 0;
+  const re = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b|([{}\[\],:])/g;
+  let m;
+  while ((m = re.exec(line)) !== null) {
+    if (m.index > last) segs.push({ cls: "tok-body", text: line.slice(last, m.index) });
+    if (m[1]) {
+      if (m[2]) {
+        segs.push({ cls: "tok-json-key", text: m[1] });
+        segs.push({ cls: "tok-json-punct", text: m[2] });
+      } else {
+        segs.push({ cls: "tok-json-str", text: m[1] });
+      }
+    } else if (m[3]) {
+      segs.push({ cls: "tok-json-num", text: m[3] });
+    } else if (m[4]) {
+      segs.push({ cls: "tok-json-bool", text: m[4] });
+    } else if (m[5]) {
+      segs.push({ cls: "tok-json-punct", text: m[5] });
+    }
+    last = re.lastIndex;
+    if (m[0].length === 0) re.lastIndex++;
+  }
+  if (last < line.length) segs.push({ cls: "tok-body", text: line.slice(last) });
+  return segs;
+}
+
 function renderRaw(pre, raw, isResponse, hlRegex) {
   const norm = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n+$/, "");
   const lines = norm.split("\n");
+  const blankIdx = lines.findIndex((l, i) => i > 0 && l === "");
+  let contentType = "";
+  const headerEnd = blankIdx < 0 ? lines.length : blankIdx;
+  for (let i = 1; i < headerEnd; i++) {
+    const m = lines[i].match(/^content-type\s*:\s*(.*)$/i);
+    if (m) { contentType = m[1]; break; }
+  }
+  let firstBody = "", lastBody = "";
+  if (blankIdx >= 0) {
+    const bodyLines = lines.slice(blankIdx + 1).filter(Boolean);
+    firstBody = bodyLines[0] || "";
+    lastBody = bodyLines.length ? bodyLines[bodyLines.length - 1] : "";
+  }
+  const jsonLike = /json/i.test(contentType) ||
+    (/^\s*[\[{]/.test(firstBody) && /[\]}]\s*$/.test(lastBody));
   // 头部与 body 分界
   let inBody = false;
   lines.forEach((line, i) => {
@@ -214,10 +272,13 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
     if (!inBody) {
       segs = tokenize(line, isFirst, isResponse);
       if (line === "") inBody = true;
+    } else if (jsonLike) {
+      segs = tokenizeJsonLine(line);
     } else {
       segs = [{ cls: "tok-body", text: line }];
     }
     lc.innerHTML = renderLine(line, segs, hlRegex);
+    if (/^…\s*已(省略|截断)/.test(line)) lc.classList.add("omit");
     pre.appendChild(ln); pre.appendChild(lc);
   });
 }
@@ -225,6 +286,9 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
 (function main() {
   const D = window.__PACKET__;
   const app = document.getElementById("app");
+  if (D.request && D.request.method) {
+    document.documentElement.dataset.method = String(D.request.method).toUpperCase();
+  }
   if (D.response) {
     const m = String(D.response.status || "").match(/\d{3}/);
     if (m) {
@@ -280,12 +344,15 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   reqHead.appendChild($("span", "dot dot-req"));
   reqHead.appendChild($("span", null, "HTTP Request"));
   reqHead.appendChild($("span", "sub", D.request.host || ""));
+  const reqNoteParts = [];
+  if (D.request.note) reqNoteParts.push(D.request.note);
   if (D.request.omitted || D.request.omittedChars) {
     const parts = [];
     if (D.request.omitted) parts.push(`${D.request.omitted} 行`);
     if (D.request.omittedChars) parts.push(`约 ${D.request.omittedChars} 字符`);
-    reqHead.appendChild($("span", "note", `已截断 ${parts.join(" / ")}`));
+    reqNoteParts.push(`已截断 ${parts.join(" / ")}`);
   }
+  if (reqNoteParts.length) reqHead.appendChild($("span", "note", reqNoteParts.join(" · ")));
   reqCard.appendChild(reqHead);
   const reqPre = $("pre", "raw");
   renderRaw(reqPre, D.request.raw, false, hlRegex);

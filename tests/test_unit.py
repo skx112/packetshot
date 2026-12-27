@@ -8,7 +8,9 @@ from packetshot.cli import (
     _proxy_parts,
     _resolve_schemes,
     build_payload,
+    decode_response_text,
     dechunk,
+    format_json_body,
     hexdump,
     parse_request,
     parse_status_line,
@@ -188,6 +190,32 @@ class TestProxyParts:
         host, port, auth = _proxy_parts("http://u:p@127.0.0.1:3128")
         assert (host, port) == ("127.0.0.1", 3128)
         assert auth == "Basic dTpw"
+
+
+class TestDecodeAndPrettyJson:
+    def test_decode_gbk_response(self):
+        text, note = decode_response_text(
+            "中文GBK测试".encode("gbk"),
+            {"content-type": "text/html; charset=gbk"},
+        )
+        assert text == "中文GBK测试"
+        assert note and "GB" in note
+
+    def test_decode_utf8_no_note(self):
+        text, note = decode_response_text("中文".encode("utf-8"), {"content-type": "application/json; charset=utf-8"})
+        assert text == "中文" and note is None
+
+    def test_pretty_json_preserves_headers(self):
+        raw = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"a\":1,\"b\":\"中文\"}"
+        formatted, changed = format_json_body(raw)
+        assert changed is True
+        assert formatted.startswith("HTTP/1.1 200 OK")
+        assert '"a": 1' in formatted and '"b": "中文"' in formatted
+
+    def test_pretty_json_invalid_unchanged(self):
+        raw = "HTTP/1.1 200 OK\n\n{bad json"
+        formatted, changed = format_json_body(raw)
+        assert changed is False and formatted == raw
 
 
 class TestPayload:
