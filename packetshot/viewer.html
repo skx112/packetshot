@@ -5,13 +5,13 @@
 <title>PacketShot Viewer</title>
 <style>
   :root {
-    --bg: #14161b;
-    --card: #1c1f27;
-    --card-head: #22262f;
-    --border: #2e3340;
-    --fg: #d6dbe4;
-    --dim: #8b93a3;
-    --accent: #ff7a18;          /* Burp 橙 */
+    --bg: #1e1f22;
+    --card: #26282d;
+    --card-head: #2d3037;
+    --border: #3c4048;
+    --fg: #d7dae0;
+    --dim: #8f96a3;
+    --accent: #ff6633;          /* Burp 橙 */
     --method: #4ec9b0;
     --version: #c586c0;
     --hname: #9cdcfe;
@@ -44,7 +44,7 @@
   .toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 10px; padding: 10px 14px; margin-bottom: 12px;
+    border-radius: 4px; padding: 9px 12px; margin-bottom: 10px;
     min-width: 0;
   }
   .logo {
@@ -81,19 +81,31 @@
   /* ── 数据包卡片 ─────────────────────────── */
   .card {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 10px; margin-bottom: 12px; overflow: hidden;
+    border-radius: 4px; margin-bottom: 10px; overflow: hidden;
   }
   .card-head {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;
     background: var(--card-head); border-bottom: 1px solid var(--border);
-    padding: 8px 14px; font-size: 13px; font-weight: 600;
+    padding: 5px 10px 0 10px; font-size: 13px; font-weight: 600; min-height: 32px;
   }
-  .card-head .sub, .card-head .note { min-width: 0; overflow-wrap: anywhere; }
-  .card-head .dot { width: 9px; height: 9px; border-radius: 50%; }
-  .dot-req { background: var(--method-color); }
-  .dot-resp { background: var(--status-color); }
-  .card-head .sub { color: var(--dim); font-weight: 400; font-size: 12px; }
-  .card-head .note { color: #e5c07b; font-weight: 400; font-size: 12px; }
+  .tabs { display: flex; align-items: flex-end; gap: 2px; align-self: stretch; }
+  .tab {
+    padding: 5px 12px 6px; font-size: 12px; font-weight: 500; color: var(--dim);
+    border-radius: 3px 3px 0 0; line-height: 1.2; white-space: nowrap;
+  }
+  .tab.active {
+    color: #ffffff; font-weight: 600; background: rgba(255,102,51,.16);
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .panel-meta {
+    margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+    min-width: 0; padding-bottom: 5px; font-weight: 400; font-size: 12px;
+  }
+  .panel-kind { color: var(--fg); font-weight: 600; }
+  .panel-meta .sub, .panel-meta .note { min-width: 0; overflow-wrap: anywhere; }
+  .panel-meta .sub { color: var(--dim); }
+  .panel-meta .note { color: #e5c07b; }
+  .head-status { color: var(--status-color); font-weight: 700; }
 
   /* --wrap：长行换行，不再把图片撑宽 */
   html.wrap body { width: auto; min-width: 0; }
@@ -138,7 +150,7 @@
   .footer {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px;
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 10px; padding: 9px 14px;
+    border-radius: 4px; padding: 8px 12px;
     font-size: 13px; color: var(--dim); min-width: 0;
   }
   .footer .target { min-width: 0; overflow-wrap: anywhere; }
@@ -318,7 +330,7 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   const bar = $("div", "toolbar");
   const logo = $("div", "logo");
   logo.textContent = D.title || "PacketShot";
-  const sm = $("small"); sm.textContent = "WebFuzz Replay";
+  const sm = $("small"); sm.textContent = "Repeater";
   logo.appendChild(sm);
   bar.appendChild(logo);
   bar.appendChild($("span", "chip chip-method", D.request.method));
@@ -338,12 +350,22 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   if (hlCount) bar.appendChild($("span", "chip chip-hl", `高亮 ×${hlCount}`));
   app.appendChild(bar);
 
+  // ── Burp 风格面板头部（Pretty / Raw / Hex 标签 + 请求/响应信息）
+  function makeTabs() {
+    const tabs = $("div", "tabs");
+    tabs.appendChild($("span", "tab", "Pretty"));
+    tabs.appendChild($("span", "tab active", "Raw"));
+    tabs.appendChild($("span", "tab", "Hex"));
+    return tabs;
+  }
+
   // ── 请求卡
   const reqCard = $("div", "card");
   const reqHead = $("div", "card-head");
-  reqHead.appendChild($("span", "dot dot-req"));
-  reqHead.appendChild($("span", null, "HTTP Request"));
-  reqHead.appendChild($("span", "sub", D.request.host || ""));
+  reqHead.appendChild(makeTabs());
+  const reqMeta = $("div", "panel-meta");
+  reqMeta.appendChild($("span", "panel-kind", "Request"));
+  if (D.request.host) reqMeta.appendChild($("span", "sub", `· ${D.request.host}`));
   const reqNoteParts = [];
   if (D.request.note) reqNoteParts.push(D.request.note);
   if (D.request.omitted || D.request.omittedChars) {
@@ -352,7 +374,8 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
     if (D.request.omittedChars) parts.push(`约 ${D.request.omittedChars} 字符`);
     reqNoteParts.push(`已截断 ${parts.join(" / ")}`);
   }
-  if (reqNoteParts.length) reqHead.appendChild($("span", "note", reqNoteParts.join(" · ")));
+  if (reqNoteParts.length) reqMeta.appendChild($("span", "note", reqNoteParts.join(" · ")));
+  reqHead.appendChild(reqMeta);
   reqCard.appendChild(reqHead);
   const reqPre = $("pre", "raw");
   renderRaw(reqPre, D.request.raw, false, hlRegex);
@@ -363,11 +386,20 @@ function renderRaw(pre, raw, isResponse, hlRegex) {
   if (D.response) {
     const respCard = $("div", "card");
     const respHead = $("div", "card-head");
-    respHead.appendChild($("span", "dot dot-resp"));
-    respHead.appendChild($("span", null, "HTTP Response"));
-    respHead.appendChild($("span", "sub", D.response.statusLine));
-    if (D.response.note)
-      respHead.appendChild($("span", "note", D.response.note));
+    respHead.appendChild(makeTabs());
+    const respMeta = $("div", "panel-meta");
+    respMeta.appendChild($("span", "panel-kind", "Response"));
+    const statusLabel = $("span", "sub");
+    const statusMatch = String(D.response.statusLine || "").match(/^(HTTP\/[\d.]+\s+)(\d{3}.*)$/);
+    if (statusMatch) {
+      statusLabel.appendChild(document.createTextNode(statusMatch[1]));
+      statusLabel.appendChild($("span", "head-status", statusMatch[2]));
+    } else {
+      statusLabel.textContent = D.response.statusLine || "";
+    }
+    respMeta.appendChild(statusLabel);
+    if (D.response.note) respMeta.appendChild($("span", "note", D.response.note));
+    respHead.appendChild(respMeta);
     respCard.appendChild(respHead);
     const respPre = $("pre", "raw");
     renderRaw(respPre, D.response.raw, true, hlRegex);
